@@ -8,14 +8,13 @@ import java.math.BigDecimal;
 import java.util.Optional;
 
 public interface WalletRepository extends JpaRepository<Wallet, Long> {
-    Optional<Wallet> findByTenantId(Long tenantId);
+    Optional<Wallet> findByRoomId(Long roomId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select w from Wallet w where w.tenant.id = :tenantId")
-    Optional<Wallet> lockByTenantId(@Param("tenantId") Long tenantId);
+    @Query("select w from Wallet w where w.room.id = :roomId")
+    Optional<Wallet> lockByRoomId(@Param("roomId") Long roomId);
 
     @Modifying(clearAutomatically = true)
-    @Query("update Wallet w set w.minBalance = :min where w.tenant.id in " +
-           "(select u.id from AppUser u where u.landlord.id = :landlordId)")
+    @Query("update Wallet w set w.minBalance = :min where w.room.landlord.id = :landlordId")
     int updateMinBalanceForLandlord(@Param("landlordId") Long landlordId, @Param("min") BigDecimal min);
 }
