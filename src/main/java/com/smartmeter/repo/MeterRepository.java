@@ -9,6 +9,6 @@ import java.util.Optional;
 public interface MeterRepository extends JpaRepository<Meter, Long> {
     boolean existsByDeviceId(String deviceId);
 
-    @Query("select m from Meter m left join fetch m.room r left join fetch r.tenant where m.deviceId = :deviceId")
+    @Query("select m from Meter m left join fetch m.room r left join fetch r.tenants where m.deviceId = :deviceId")
     Optional<Meter> findByDeviceIdWithRoomAndTenant(@Param("deviceId") String deviceId);
 }
