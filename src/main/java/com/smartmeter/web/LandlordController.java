@@ -47,9 +47,11 @@ public class LandlordController {
         return svc.setRelay(a.getName(), id, r.on());
     }
 
-    @PostMapping("/rooms/{id}/vacate")
+    @PostMapping("/rooms/{id}/tenants/{tenantId}/vacate")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void vacate(Authentication a, @PathVariable Long id) { svc.vacateRoom(a.getName(), id); }
+    public void vacate(Authentication a, @PathVariable Long id, @PathVariable Long tenantId) {
+        svc.vacateTenant(a.getName(), id, tenantId);
+    }
 
     @GetMapping("/tenants")
     public List<TenantResponse> tenants(Authentication a) { return svc.listTenants(a.getName()); }
