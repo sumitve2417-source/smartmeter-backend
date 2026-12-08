@@ -17,11 +17,12 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.List;
 
 /**
  * One telemetry sample in, one billing decision out. This is the core loop:
  *
- * delta kWh since last sample -> deduct wallet -> cut relay if below minimum -> restore/alert as needed.
+ * delta kWh since last sample -> deduct room wallet -> cut relay if below minimum -> restore/alert as needed.
  */
 @Slf4j
 @Service
@@ -90,12 +91,14 @@ public class TelemetryService {
 
     private boolean isMeterReadyForBilling(Meter meter) {
         Room room = meter.getRoom();
-        return room != null && room.getTenant() != null && meter.getActivatedAt() != null;
+        return room != null && room.hasActiveTenants() && meter.getActivatedAt() != null;
     }
 
     private void processBillingAndControlRelay(Meter meter, TelemetryPayload p, double delta) {
         Room room = meter.getRoom();
-        AppUser tenant = room.getTenant();
+        List<AppUser> activeTenants = room.getTenants().stream()
+                .filter(AppUser::isActive)
+                .toList();
 
         BigDecimal tariff = landlordSettings.findByLandlordId(room.getLandlord().getId())
                 .map(LandlordSettings::getTariffPerKwh).orElse(DEFAULT_TARIFF);
@@ -108,22 +111,26 @@ public class TelemetryService {
         Instant resolvedInstant = resolveValidInstant(p.ts());
         upsertDailyConsumption(meter, resolvedInstant, delta, cost);
 
-        Wallet wallet = walletService.apply(tenant.getId(), TxnType.USAGE, cost.negate(), "Usage " + trimKwh(delta) + " kWh");
+        Wallet wallet = walletService.apply(room.getId(), TxnType.USAGE, cost.negate(), "Usage " + trimKwh(delta) + " kWh");
 
-        evaluateRelayAndAlerts(meter, tenant, wallet);
+        evaluateRelayAndAlerts(meter, activeTenants, wallet);
     }
 
-    private void evaluateRelayAndAlerts(Meter meter, AppUser tenant, Wallet wallet) {
+    private void evaluateRelayAndAlerts(Meter meter, List<AppUser> activeTenants, Wallet wallet) {
         boolean shouldBeOn = wallet.getBalance().compareTo(wallet.getMinBalance()) > 0;
         BigDecimal warningThreshold = wallet.getMinBalance().multiply(new BigDecimal("1.2"));
 
         if (!shouldBeOn && meter.isRelayOn()) {
             meterCommands.sendRelay(meter, false);
-            smsService.sendLowBalanceCut(tenant, wallet.getBalance());
+            for (AppUser tenant : activeTenants) {
+                smsService.sendLowBalanceCut(tenant, wallet.getBalance());
+            }
         } else if (shouldBeOn && !meter.isRelayOn() && !meter.isManualLock()) {
             meterCommands.sendRelay(meter, true);
         } else if (shouldBeOn && wallet.getBalance().compareTo(warningThreshold) <= 0) {
-            smsService.sendLowBalanceWarning(tenant, wallet.getBalance());
+            for (AppUser tenant : activeTenants) {
+                smsService.sendLowBalanceWarning(tenant, wallet.getBalance());
+            }
         }
     }
 
