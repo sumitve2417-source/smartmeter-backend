@@ -8,8 +8,10 @@ com\smartmeter\web\SimulatorController.class
 com\smartmeter\dto\Dto.class
 com\smartmeter\repo\RechargeRequestRepository.class
 com\smartmeter\service\SupportService.class
+com\smartmeter\web\AdminController.class
 com\smartmeter\dto\Dto$LoginRequest.class
 com\smartmeter\simulator\SimulatorRunner.class
+com\smartmeter\dto\Dto$CreateLandlordRequest.class
 com\smartmeter\dto\Dto$RelayRequest.class
 com\smartmeter\web\ApiException.class
 com\smartmeter\dto\Dto$ForgotPasswordRequest.class
@@ -17,10 +19,14 @@ com\smartmeter\dto\Dto$RoomResponse.class
 com\smartmeter\dto\Dto$RoomRequest.class
 com\smartmeter\domain\AppUser.class
 com\smartmeter\domain\Role.class
+com\smartmeter\dto\Dto$LandlordSummaryResponse.class
 com\smartmeter\dto\Dto$BillSummary.class
+com\smartmeter\dto\Dto$PaymentOrderRequest.class
 com\smartmeter\security\JwtAuthFilter.class
 com\smartmeter\dto\Dto$ChartResponse.class
 com\smartmeter\repo\RoomRepository.class
+com\smartmeter\web\WebhookController.class
+com\smartmeter\dto\Dto$SetLandlordActiveRequest.class
 com\smartmeter\repo\MeterRepository.class
 com\smartmeter\mqtt\MqttGateway$2.class
 com\smartmeter\web\TenantController.class
@@ -39,9 +45,11 @@ com\smartmeter\dto\Dto$PaymentInfo.class
 com\smartmeter\dto\Dto$ChartPoint.class
 com\smartmeter\repo\WalletRepository.class
 com\smartmeter\simulator\VirtualMeter.class
+com\smartmeter\dto\Dto$PaymentOrderResponse.class
 com\smartmeter\service\TelemetryService.class
 com\smartmeter\domain\DailyConsumption.class
 com\smartmeter\mqtt\MqttStartupRunner.class
+com\smartmeter\service\AdminService.class
 com\smartmeter\service\PasswordResetService.class
 com\smartmeter\mqtt\MqttGateway$1.class
 com\smartmeter\domain\Reading.class
@@ -54,7 +62,6 @@ com\smartmeter\dto\Dto$TenantResponse.class
 com\smartmeter\domain\RechargeRequest.class
 com\smartmeter\service\MeterCommandService.class
 com\smartmeter\SmartMeterApplication.class
-com\smartmeter\dto\Dto$RechargeSubmit.class
 com\smartmeter\service\BillService.class
 com\smartmeter\service\AccountService.class
 com\smartmeter\service\AuthService.class

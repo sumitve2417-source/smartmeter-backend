@@ -1,0 +1,5 @@
+com\smartmeter\service\WalletServiceTest.class
+com\smartmeter\service\BillServiceTest.class
+com\smartmeter\service\TelemetryServiceTest$1.class
+com\smartmeter\service\TelemetryServiceTest.class
+com\smartmeter\service\TenantServiceTest.class

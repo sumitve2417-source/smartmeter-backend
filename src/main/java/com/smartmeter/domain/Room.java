@@ -5,6 +5,9 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.util.ArrayList;
+import java.util.List;
+
 @Entity
 @Table(name = "rooms", uniqueConstraints = @UniqueConstraint(columnNames = {"landlord_id", "name"}))
 @Getter @Setter @NoArgsConstructor
@@ -23,16 +26,21 @@ public class Room {
     @JoinColumn(name = "meter_id", unique = true)
     private Meter meter;
 
-    @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "tenant_id", unique = true)
-    private AppUser tenant;
-    public void vacate() {
-        if (this.tenant != null) {
-            this.tenant.setActive(false);
+    @OneToMany(mappedBy = "room", fetch = FetchType.LAZY)
+    private List<AppUser> tenants = new ArrayList<>();
+
+    /** Vacates one specific tenant: disables their login and removes them from this room. */
+    public void vacateTenant(AppUser tenant) {
+        if (tenant != null) {
+            tenant.setActive(false);
+            tenant.setRoom(null);
+            this.tenants.remove(tenant);
         }
-        this.tenant = null;
-        if (this.meter != null) {
-            this.meter.markAsVacated();
-        }
+    }
+
+    /** True if at least one active tenant still occupies this room. */
+    public boolean hasActiveTenants() {
+        return this.tenants.stream()
+                .anyMatch(t -> t.isActive() && t.getRoom() != null && this.id != null && this.id.equals(t.getRoom().getId()));
     }
 }
