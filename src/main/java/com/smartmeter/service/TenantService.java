@@ -9,37 +9,32 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
-import java.time.Instant;
 import java.util.List;
 
 @Service
 @RequiredArgsConstructor
 public class TenantService {
     private final UserLookup lookup;
-    private final RoomRepository rooms;
     private final WalletRepository wallets;
     private final WalletTxnRepository txns;
     private final LandlordSettingsRepository settingsRepo;
     private final RechargeRequestRepository recharges;
-    private final WalletService walletService;
-    private final MeterCommandService meterCommands;
 
     @Transactional(readOnly = true)
     public TenantDashboard dashboard(String username) {
         AppUser tenant = lookup.byUsername(username);
-        Wallet wallet = findWallet(tenant.getId());
-        Room room = rooms.findByTenantId(tenant.getId()).orElse(null);
+        Room room = tenant.getRoom();
+        Wallet wallet = findWalletForRoom(room);
         BigDecimal tariff = fetchTariff(tenant.getLandlord().getId());
-        boolean isLowBalance = wallet.getBalance().compareTo(wallet.getMinBalance().multiply(new BigDecimal("1.2"))) <= 0;
+        boolean isLowBalance = wallet != null
+                && wallet.getBalance().compareTo(wallet.getMinBalance().multiply(new BigDecimal("1.2"))) <= 0;
         Meter meter = room == null ? null : room.getMeter();
 
         return new TenantDashboard(
                 tenant.getFullName(),
                 room == null ? null : room.getName(),
-                wallet.getBalance(),
-                wallet.getMinBalance(),
+                wallet == null ? BigDecimal.ZERO : wallet.getBalance(),
+                wallet == null ? BigDecimal.ZERO : wallet.getMinBalance(),
                 tariff,
                 meter == null || meter.isRelayOn(),
                 isLowBalance,
@@ -62,8 +57,10 @@ public class TenantService {
     @Transactional
     public PaymentOrderResponse createPaymentOrder(String username, BigDecimal amount) {
         AppUser tenant = lookup.byUsername(username);
-        Room room = rooms.findByTenantId(tenant.getId())
-                .orElseThrow(() -> ApiException.notFound("No room assigned"));
+        Room room = tenant.getRoom();
+        if (room == null) {
+            throw ApiException.notFound("No room assigned");
+        }
 
         LandlordSettings settings = settingsRepo.findByLandlordId(tenant.getLandlord().getId())
                 .orElseThrow(() -> ApiException.conflict("Landlord settings not found"));
@@ -110,7 +107,10 @@ public class TenantService {
     @Transactional(readOnly = true)
     public List<TxnResponse> transactions(String username) {
         AppUser tenant = lookup.byUsername(username);
-        Wallet wallet = findWallet(tenant.getId());
+        Wallet wallet = findWalletForRoom(tenant.getRoom());
+        if (wallet == null) {
+            throw ApiException.notFound("Wallet not found");
+        }
         return txns.findTop50ByWalletIdOrderByCreatedAtDesc(wallet.getId())
                 .stream()
                 .map(x -> new TxnResponse(x.getType().name(), x.getAmount(), x.getBalanceAfter(), x.getReference(), x.getCreatedAt()))
@@ -119,9 +119,9 @@ public class TenantService {
 
     // ---------- Single-Responsibility Clean Code Helpers ----------
 
-    private Wallet findWallet(Long tenantId) {
-        return wallets.findByTenantId(tenantId)
-                .orElseThrow(() -> ApiException.notFound("Wallet not found"));
+    private Wallet findWalletForRoom(Room room) {
+        if (room == null) return null;
+        return wallets.findByRoomId(room.getId()).orElse(null);
     }
 
     private BigDecimal fetchTariff(Long landlordId) {
@@ -131,12 +131,9 @@ public class TenantService {
     }
 
     private RechargeResponse toDto(RechargeRequest r, AppUser t) {
-        String room = rooms.findByTenantId(t.getId()).map(Room::getName).orElse("-");
-        return new RechargeResponse(r.getId(), t.getFullName(), room, r.getAmount(), r.getUtr(),
+        Room room = r.getTenant().getRoom();
+        String roomName = room == null ? "-" : room.getName();
+        return new RechargeResponse(r.getId(), t.getFullName(), roomName, r.getAmount(), r.getUtr(),
                 r.getStatus().name(), r.getCreatedAt());
-    }
-
-    private static String enc(String v) {
-        return URLEncoder.encode(v, StandardCharsets.UTF_8).replace("+", "%20");
     }
 }
