@@ -5,7 +5,6 @@ import com.smartmeter.dto.Dto.*;
 import com.smartmeter.repo.*;
 import com.smartmeter.web.ApiException;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -89,7 +88,6 @@ public class LandlordService {
         AppUser landlord = lookup.byUsername(username);
         Room room = rooms.findByIdAndLandlordId(r.roomId(), landlord.getId())
                 .orElseThrow(() -> ApiException.notFound("Room not found"));
-        if (room.getTenant() != null) throw ApiException.conflict("Room already has a tenant");
         if (users.existsByUsername(r.username().toLowerCase())) throw ApiException.conflict("Email already registered");
 
         AppUser t = new AppUser();
@@ -99,29 +97,57 @@ public class LandlordService {
         t.setPhone(r.phone());
         t.setRole(Role.TENANT);
         t.setLandlord(landlord);
+        t.setRoom(room);
         users.save(t);
+        room.getTenants().add(t);
 
-        Wallet w = new Wallet();
-        w.setTenant(t);
-        w.setBalance(BigDecimal.ZERO);
-        w.setMinBalance(settingsFor(landlord).getMinBalance());
-        wallets.save(w);
+        Wallet w = wallets.findByRoomId(room.getId()).orElseGet(() -> {
+            Wallet created = new Wallet();
+            created.setRoom(room);
+            created.setBalance(BigDecimal.ZERO);
+            created.setMinBalance(settingsFor(landlord).getMinBalance());
+            return wallets.save(created);
+        });
+
         if (r.openingBalance().signum() > 0) {
-            walletService.apply(t.getId(), TxnType.ADJUSTMENT, r.openingBalance(), "Opening balance");
+            walletService.apply(room.getId(), TxnType.ADJUSTMENT, r.openingBalance(),
+                    "Opening balance - " + t.getFullName());
         }
 
-        room.getMeter().setActivatedAt(java.time.Instant.now());
-        room.setTenant(t);
+        if (room.getMeter().getActivatedAt() == null) {
+            room.getMeter().setActivatedAt(Instant.now());
+        }
         return new TenantResponse(t.getId(), t.getFullName(), t.getUsername(), t.getPhone(), t.isActive(), room.getName());
     }
 
+    @Transactional
+    public void vacateTenant(String username, Long roomId, Long tenantId) {
+        AppUser landlord = lookup.byUsername(username);
+        Room room = rooms.findByIdAndLandlordId(roomId, landlord.getId())
+                .orElseThrow(() -> ApiException.notFound("Room not found"));
+        AppUser tenant = users.findById(tenantId)
+                .filter(u -> u.getRole() == Role.TENANT)
+                .filter(u -> u.getRoom() != null && u.getRoom().getId().equals(room.getId()))
+                .orElseThrow(() -> ApiException.notFound("Active tenant not found in this room"));
+
+        // Blocks only this tenant's login and detaches them; shared room wallet is never zeroed.
+        room.vacateTenant(tenant);
+        users.save(tenant);
+
+        // Only cut room power if zero active tenants remain in the room.
+        if (!room.hasActiveTenants()) {
+            room.getMeter().setActivatedAt(null);
+            meterCommands.sendRelay(room.getMeter(), false);
+        }
+    }
 
     @Transactional(readOnly = true)
     public List<TenantResponse> listTenants(String username) {
         AppUser landlord = lookup.byUsername(username);
         return users.findByLandlordIdOrderByFullName(landlord.getId()).stream()
+                .filter(u -> u.getRole() == Role.TENANT)
                 .map(t -> new TenantResponse(t.getId(), t.getFullName(), t.getUsername(), t.getPhone(), t.isActive(),
-                        rooms.findByTenantId(t.getId()).map(Room::getName).orElse(null)))
+                        t.getRoom() == null ? null : t.getRoom().getName()))
                 .toList();
     }
 
@@ -147,29 +173,21 @@ public class LandlordService {
     }
 
     private RoomResponse toDto(Room room) {
-        AppUser t = room.getTenant();
-        BigDecimal balance = t == null ? null : wallets.findByTenantId(t.getId()).map(Wallet::getBalance).orElse(null);
+        List<RoomOccupant> occupants = room.getTenants().stream()
+                .filter(AppUser::isActive)
+                .map(t -> new RoomOccupant(t.getId(), t.getFullName(), t.getPhone()))
+                .toList();
+        BigDecimal balance = wallets.findByRoomId(room.getId()).map(Wallet::getBalance).orElse(BigDecimal.ZERO);
         Meter m = room.getMeter();
         return new RoomResponse(room.getId(), room.getName(), m.getDeviceId(), m.isRelayOn(), m.isManualLock(),
-                m.getLastSeen(), t == null ? null : t.getId(), t == null ? null : t.getFullName(), balance,
-                m.getLastPowerW(), m.getLastVoltage());
+                m.getLastSeen(), occupants, balance, m.getLastPowerW(), m.getLastVoltage());
     }
 
     private RechargeResponse toDto(RechargeRequest r) {
-        String roomName = rooms.findByTenantId(r.getTenant().getId()).map(Room::getName).orElse("-");
+        Room room = r.getTenant().getRoom();
+        String roomName = room == null ? "-" : room.getName();
         return new RechargeResponse(r.getId(), r.getTenant().getFullName(), roomName, r.getAmount(),
                 r.getUtr(), r.getStatus().name(), r.getCreatedAt());
-    }
-
-    @Transactional
-    public void vacateRoom(String username, Long roomId) {
-        AppUser landlord = lookup.byUsername(username);
-        Room room = rooms.findByIdAndLandlordId(roomId, landlord.getId())
-                .orElseThrow(() -> ApiException.notFound("Room not found"));
-        if (room.getTenant() == null) throw ApiException.conflict("Room has no tenant");
-
-        room.vacate();
-        meterCommands.sendRelay(room.getMeter(), false);
     }
 }
 
