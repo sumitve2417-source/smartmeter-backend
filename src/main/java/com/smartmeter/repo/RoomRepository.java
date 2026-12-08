@@ -8,6 +8,5 @@ import java.util.Optional;
 public interface RoomRepository extends JpaRepository<Room, Long> {
     List<Room> findByLandlordIdOrderByName(Long landlordId);
     Optional<Room> findByIdAndLandlordId(Long id, Long landlordId);
-    Optional<Room> findByTenantId(Long tenantId);
     boolean existsByLandlordIdAndName(Long landlordId, String name);
 }
