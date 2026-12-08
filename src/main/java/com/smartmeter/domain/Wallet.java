@@ -14,8 +14,8 @@ public class Wallet {
     private Long id;
 
     @OneToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "tenant_id", unique = true)
-    private AppUser tenant;
+    @JoinColumn(name = "room_id", unique = true)
+    private Room room;
 
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal balance = BigDecimal.ZERO;
