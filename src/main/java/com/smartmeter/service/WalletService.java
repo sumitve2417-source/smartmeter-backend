@@ -17,10 +17,10 @@ public class WalletService {
     private final WalletRepository wallets;
     private final WalletTxnRepository txns;
 
-    /** Adds delta (negative to deduct) under a row lock and writes the ledger entry. Must run inside a transaction. */
+    /** Adds delta (negative to deduct) under a row lock on the room's wallet and writes the ledger entry. */
     @Transactional(propagation = Propagation.MANDATORY)
-    public Wallet apply(Long tenantId, TxnType type, BigDecimal delta, String reference) {
-        Wallet w = wallets.lockByTenantId(tenantId)
+    public Wallet apply(Long roomId, TxnType type, BigDecimal delta, String reference) {
+        Wallet w = wallets.lockByRoomId(roomId)
                 .orElseThrow(() -> ApiException.notFound("Wallet not found"));
         BigDecimal newBalance = w.getBalance().add(delta);
         w.setBalance(newBalance);
