@@ -25,16 +25,17 @@ public class TenantService {
         AppUser tenant = lookup.byUsername(username);
         Room room = tenant.getRoom();
         Wallet wallet = findWalletForRoom(room);
+        BigDecimal balance = (wallet != null && wallet.getBalance() != null) ? wallet.getBalance() : BigDecimal.ZERO;
+        BigDecimal minBalance = (wallet != null && wallet.getMinBalance() != null) ? wallet.getMinBalance() : BigDecimal.ZERO;
         BigDecimal tariff = fetchTariff(tenant.getLandlord().getId());
-        boolean isLowBalance = wallet != null
-                && wallet.getBalance().compareTo(wallet.getMinBalance().multiply(new BigDecimal("1.2"))) <= 0;
+        boolean isLowBalance = wallet != null && balance.compareTo(minBalance.multiply(new BigDecimal("1.2"))) <= 0;
         Meter meter = room == null ? null : room.getMeter();
 
         return new TenantDashboard(
                 tenant.getFullName(),
                 room == null ? null : room.getName(),
-                wallet == null ? BigDecimal.ZERO : wallet.getBalance(),
-                wallet == null ? BigDecimal.ZERO : wallet.getMinBalance(),
+                balance,
+                minBalance,
                 tariff,
                 meter == null || meter.isRelayOn(),
                 isLowBalance,
@@ -70,17 +71,18 @@ public class TenantService {
         }
 
         try {
-            com.razorpay.RazorpayClient razorpay = new com.razorpay.RazorpayClient(settings.getRazorpayKeyId(), settings.getRazorpayKeySecret());
+            com.razorpay.RazorpayClient razorpay = new com.razorpay.RazorpayClient(
+                    settings.getRazorpayKeyId(), settings.getRazorpayKeySecret());
 
+            int amountInPaise = amount.multiply(BigDecimal.valueOf(100)).intValueExact();
             org.json.JSONObject orderRequest = new org.json.JSONObject();
-            orderRequest.put("amount", amount.multiply(new BigDecimal(100)).intValue()); // Amount in paise
+            orderRequest.put("amount", amountInPaise);
             orderRequest.put("currency", "INR");
             orderRequest.put("receipt", "room_" + room.getId() + "_" + System.currentTimeMillis());
 
             com.razorpay.Order order = razorpay.orders.create(orderRequest);
             String orderId = order.get("id");
 
-            // Save a pending recharge record locked to this official gateway order ID
             RechargeRequest req = new RechargeRequest();
             req.setTenant(tenant);
             req.setLandlord(tenant.getLandlord());
@@ -90,6 +92,8 @@ public class TenantService {
             recharges.save(req);
 
             return new PaymentOrderResponse(orderId, amount, settings.getRazorpayKeyId(), room.getName());
+        } catch (ArithmeticException e) {
+            throw ApiException.bad("Invalid recharge amount precision");
         } catch (Exception e) {
             throw ApiException.bad("Could not initialize payment gateway order: " + e.getMessage());
         }
