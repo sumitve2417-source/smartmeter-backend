@@ -12,7 +12,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.*;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -23,14 +22,14 @@ public class ConsumptionService {
 
     private final UserLookup lookup;
     private final RoomRepository rooms;
-    private final MeterRepository meters;
     private final ReadingRepository readings;
     private final DailyConsumptionRepository dailyConsumption;
 
     @Transactional(readOnly = true)
     public ChartResponse tenantChart(String username, String range, String dateParam) {
         AppUser tenant = lookup.byUsername(username);
-        Room room = rooms.findByTenantId(tenant.getId()).orElseThrow(() -> ApiException.notFound("No room assigned"));
+        Room room = tenant.getRoom();
+        if (room == null) throw ApiException.notFound("No room assigned");
         return forMeter(room.getMeter().getId(), range, dateParam);
     }
 
