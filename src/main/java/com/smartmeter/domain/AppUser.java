@@ -37,6 +37,11 @@ public class AppUser {
     @JoinColumn(name = "landlord_id")
     private AppUser landlord;
 
+    /** For tenants: the shared room they currently occupy. Null for landlords or vacated tenants. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "room_id")
+    private Room room;
+
     @Column(nullable = false)
     private Instant createdAt = Instant.now();
 
