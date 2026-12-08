@@ -25,8 +25,10 @@ public final class Dto {
     public record RoomRequest(@NotBlank @Size(max = 50) String name,
                               @NotBlank @Pattern(regexp = "^[A-Za-z0-9_-]{3,40}$", message = "device id: 3-40 letters, digits, - or _") String deviceId) {}
 
+    public record RoomOccupant(Long id, String fullName, String phone) {}
+
     public record RoomResponse(Long id, String name, String deviceId, boolean relayOn, boolean manualLock,
-                               Instant lastSeen, Long tenantId, String tenantName, BigDecimal balance,
+                               Instant lastSeen, List<RoomOccupant> tenants, BigDecimal balance,
                                Double currentPowerW, Double currentVoltage) {}
 
     public record OnboardRequest(
