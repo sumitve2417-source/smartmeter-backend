@@ -21,6 +21,7 @@ import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -38,8 +39,9 @@ public class BillService {
     @Transactional(readOnly = true)
     public BillSummary tenantBill(String username, String yearMonth) {
         AppUser tenant = lookup.byUsername(username);
-        Room room = rooms.findByTenantId(tenant.getId()).orElseThrow(() -> ApiException.notFound("No room assigned"));
-        return build(tenant, room, parse(yearMonth));
+        Room room = tenant.getRoom();
+        if (room == null) throw ApiException.notFound("No room assigned");
+        return build(tenant.getFullName(), room, parse(yearMonth));
     }
 
     @Transactional(readOnly = true)
@@ -47,8 +49,12 @@ public class BillService {
         AppUser landlord = lookup.byUsername(username);
         Room room = rooms.findByIdAndLandlordId(roomId, landlord.getId())
                 .orElseThrow(() -> ApiException.notFound("Room not found"));
-        if (room.getTenant() == null) throw ApiException.conflict("Room has no tenant");
-        return build(room.getTenant(), room, parse(yearMonth));
+        String occupants = room.getTenants().stream()
+                .filter(AppUser::isActive)
+                .map(AppUser::getFullName)
+                .collect(Collectors.joining(", "));
+        String label = occupants.isBlank() ? "No active tenants" : occupants;
+        return build(label, room, parse(yearMonth));
     }
 
     /** Last 12 months, newest first - the landlord/tenant can request a bill for any of these periods. */
@@ -58,8 +64,9 @@ public class BillService {
         return java.util.stream.IntStream.range(0, 12).mapToObj(now::minusMonths).map(YearMonth::toString).toList();
     }
 
-    private BillSummary build(AppUser tenant, Room room, YearMonth ym) {
-        Wallet wallet = wallets.findByTenantId(tenant.getId()).orElseThrow(() -> ApiException.notFound("Wallet not found"));
+    private BillSummary build(String occupantLabel, Room room, YearMonth ym) {
+        Wallet wallet = wallets.findByRoomId(room.getId())
+                .orElseThrow(() -> ApiException.notFound("Wallet not found"));
         var monthStart = ym.atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant();
         var monthEnd = ym.plusMonths(1).atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant();
 
@@ -67,7 +74,6 @@ public class BillService {
                 .map(WalletTxn::getBalanceAfter).orElse(BigDecimal.ZERO);
 
         List<WalletTxn> inMonth = walletTxns.findByWalletIdAndCreatedAtBetweenOrderByCreatedAtAsc(wallet.getId(), monthStart, monthEnd);
-
 
         BigDecimal recharged = calculateRecharged(inMonth);
         BigDecimal usageAmount = calculateUsage(inMonth);
@@ -77,10 +83,9 @@ public class BillService {
         BigDecimal tariff = landlordSettings.findByLandlordId(room.getLandlord().getId())
                 .map(LandlordSettings::getTariffPerKwh).orElse(DEFAULT_TARIFF);
 
-        return new BillSummary(ym.format(PERIOD_FMT), tenant.getFullName(), room.getName(), room.getLandlord().getFullName(),
+        return new BillSummary(ym.format(PERIOD_FMT), occupantLabel, room.getName(), room.getLandlord().getFullName(),
                 oldBalance, recharged, round(kwh), usageAmount, tariff, newBalance);
     }
-
 
     private BigDecimal calculateRecharged(List<WalletTxn> txns) {
         return txns.stream()
@@ -89,7 +94,6 @@ public class BillService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
-
     private BigDecimal calculateUsage(List<WalletTxn> txns) {
         return txns.stream()
                 .filter(t -> t.getType() == TxnType.USAGE)
@@ -97,7 +101,6 @@ public class BillService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .abs();
     }
-
 
     private double calculateConsumptionKwh(Long meterId, YearMonth ym) {
         return dailyConsumption.findByMeterIdAndDayBetweenOrderByDay(meterId, ym.atDay(1), ym.atEndOfMonth())
@@ -116,7 +119,7 @@ public class BillService {
                 y = text(c, PDType1Font.HELVETICA_BOLD, 18, margin, y, "Electricity Bill");
                 y = text(c, PDType1Font.HELVETICA, 11, margin, y - 6, "Period: " + b.period());
                 y -= 14;
-                y = text(c, PDType1Font.HELVETICA, 11, margin, y, "Tenant: " + b.tenantName());
+                y = text(c, PDType1Font.HELVETICA, 11, margin, y, "Tenant(s): " + b.tenantName());
                 y = text(c, PDType1Font.HELVETICA, 11, margin, y, "Room: " + b.room());
                 y = text(c, PDType1Font.HELVETICA, 11, margin, y, "Landlord: " + b.landlordName());
                 y -= 16;
